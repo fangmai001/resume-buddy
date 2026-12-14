@@ -1,0 +1,24 @@
+# secrets
+.env
+
+# python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# node
+node_modules/
+dist/
+
+# data
+*.db
+*.sqlite3
+
+# editors / os
+*.swp
+.swp
+.DS_Store
+.vscode/
+.idea/
