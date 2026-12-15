@@ -111,30 +111,38 @@ flowchart LR
 
 ## 本機執行
 
-> 指令會隨開發更新。
+需要一組 Claude API 金鑰（到 [Claude Console](https://platform.claude.com) 申請）。
 
 ```bash
 cp .env.example .env          # 填入 ANTHROPIC_API_KEY
-docker compose up --build     # http://localhost:8000
+docker compose up --build     # 開啟 http://localhost:8000
 ```
 
 <details>
-<summary>不用 Docker，分開跑前後端</summary>
+<summary>開發模式：前後端分開跑，改了程式碼會自動重新載入</summary>
 
 ```bash
 # 後端
 cd backend
 python3.12 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+export ANTHROPIC_API_KEY=...    # 或先用 `ant auth login` 登入
 uvicorn app.main:app --reload   # http://localhost:8000
 
 # 前端（另開一個終端機）
 cd frontend
 npm install
-npm run dev                     # http://localhost:5173
+npm run dev                     # 開啟 http://localhost:5173，/api 會轉給後端
 ```
 
 </details>
+
+### 測試
+
+```bash
+cd backend && pytest            # Claude 由假的串流取代，不需要金鑰、不花錢
+cd frontend && npm run lint
+```
 
 ## 為什麼做這個
 
