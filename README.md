@@ -1,5 +1,7 @@
 # 履歷夥伴 resume-buddy
 
+[![CI](https://github.com/fangmai001/resume-buddy/actions/workflows/ci.yml/badge.svg)](https://github.com/fangmai001/resume-buddy/actions/workflows/ci.yml)
+
 **一個用對話幫你挖出經歷亮點、但絕不替你捏造的 AI 履歷助手。**
 
 > 🚧 開發中，目前在第 1 階段。下方描述的是設計目標，進度見 [開發階段](#開發階段)。
