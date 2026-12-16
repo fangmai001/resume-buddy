@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import NotesPanel from './NotesPanel'
+import ResumeView from './ResumeView'
 import { forgetMe, getGreeting, getNotes, resetConversation, streamChat, type NotesData } from './api'
 
 // 'notice' is a small line in the chat such as "已記下：…", shown when the AI saves a note.
@@ -20,6 +21,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [notes, setNotes] = useState<NotesData | null>(null)
   const [showNotes, setShowNotes] = useState(false) // only matters on narrow screens
+  const [view, setView] = useState<'chat' | 'resume'>('chat')
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -117,53 +119,70 @@ export default function App() {
     <div className={`app ${showNotes ? 'show-notes' : ''}`}>
       <header>
         <h1>履歷夥伴</h1>
+        <nav className="tabs">
+          <button className={view === 'chat' ? 'active' : ''} onClick={() => { setView('chat'); setShowNotes(false); setError('') }}>
+            對話
+          </button>
+          <button className={view === 'resume' ? 'active' : ''} onClick={() => { setView('resume'); setShowNotes(false); setError('') }}>
+            履歷
+          </button>
+        </nav>
         <div className="header-actions">
           <button className="ghost notes-toggle" onClick={() => setShowNotes(!showNotes)}>
-            {showNotes ? '回到對話' : `筆記本${notes ? `（${countNotes(notes)}）` : ''}`}
+            {showNotes ? (view === 'chat' ? '回到對話' : '回到履歷') : `筆記本${notes ? `（${countNotes(notes)}）` : ''}`}
           </button>
-          <button className="ghost" onClick={newConversation} disabled={busy}>
-            新對話
-          </button>
+          {view === 'chat' && (
+            <button className="ghost" onClick={newConversation} disabled={busy}>
+              新對話
+            </button>
+          )}
         </div>
       </header>
 
       <div className="layout">
-        <div className="chat">
-          <main>
-            {messages.map((m, i) => (
-              <div key={i} className={m.role === 'notice' ? 'notice' : `bubble ${m.role}`}>
-                {m.role === 'notice' ? `📝 ${m.text}` : m.text}
-              </div>
-            ))}
-            {thinking && (
-              <div className="bubble assistant">
-                <span className="dots">思考中</span>
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </main>
+        {view === 'resume' ? (
+          <div className="chat">
+            <ResumeView notes={notes} onError={setError} />
+            {error && <p className="error resume-error">{error}</p>}
+          </div>
+        ) : (
+          <div className="chat">
+            <main>
+              {messages.map((m, i) => (
+                <div key={i} className={m.role === 'notice' ? 'notice' : `bubble ${m.role}`}>
+                  {m.role === 'notice' ? `📝 ${m.text}` : m.text}
+                </div>
+              ))}
+              {thinking && (
+                <div className="bubble assistant">
+                  <span className="dots">思考中</span>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </main>
 
-          <footer>
-            {error && <p className="error">{error}</p>}
-            <form onSubmit={send}>
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onKeyDown}
-                placeholder="輸入你的回答（Enter 送出，Shift+Enter 換行）"
-                rows={2}
-                maxLength={4000}
-                disabled={busy}
-              />
-              <button type="submit" disabled={busy || !input.trim()}>
-                送出
-              </button>
-            </form>
-            <p className="note">
-              對話會送到 Claude API 產生回覆。不需要註冊；筆記只跟著這個瀏覽器，隨時可以刪除。
-            </p>
-          </footer>
-        </div>
+            <footer>
+              {error && <p className="error">{error}</p>}
+              <form onSubmit={send}>
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={onKeyDown}
+                  placeholder="輸入你的回答（Enter 送出，Shift+Enter 換行）"
+                  rows={2}
+                  maxLength={4000}
+                  disabled={busy}
+                />
+                <button type="submit" disabled={busy || !input.trim()}>
+                  送出
+                </button>
+              </form>
+              <p className="note">
+                對話會送到 Claude API 產生回覆。不需要註冊；筆記只跟著這個瀏覽器，隨時可以刪除。
+              </p>
+            </footer>
+          </div>
+        )}
 
         <NotesPanel data={notes} onChanged={loadNotes} onError={setError} onForgetMe={onForgetMe} />
       </div>

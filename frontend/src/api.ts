@@ -58,6 +58,37 @@ export const renameExperience = (id: number, title: string) =>
   call(`/api/experiences/${id}`, 'PATCH', { title })
 export const deleteExperience = (id: number) => call(`/api/experiences/${id}`, 'DELETE')
 
+// --- resume sentences (stage 3) ---
+
+export type Version = 'technical' | 'impact' | 'concise'
+export const VERSIONS: { key: Version; label: string }[] = [
+  { key: 'technical', label: '技術深度' },
+  { key: 'impact', label: '業務影響' },
+  { key: 'concise', label: '精簡' },
+]
+// One point of an experience, written three ways. note_ids are its sources.
+export type Point = {
+  id: number
+  topic: string
+  note_ids: number[]
+  technical: string
+  impact: string
+  concise: string
+  chosen: Version | null // which version goes into the resume; null = left out
+}
+export type DraftExperience = Experience & {
+  points: Point[]
+  outdated: boolean // notes changed after the points were written
+}
+
+export const getDrafts = () => call<{ experiences: DraftExperience[] }>('/api/drafts')
+// Takes 30–60 seconds: the AI writes all points of the experience at once.
+export const writeDrafts = (experienceId: number) =>
+  call<{ points: Point[] }>(`/api/experiences/${experienceId}/drafts`, 'POST')
+export const chooseVersion = (pointId: number, chosen: Version | null) =>
+  call(`/api/drafts/${pointId}`, 'PATCH', { chosen })
+export const getResume = async () => (await call<{ markdown: string }>('/api/resume')).markdown
+
 // Deletes everything the server holds for this browser, then starts over with a new id.
 export async function forgetMe(): Promise<void> {
   await call('/api/me', 'DELETE')
