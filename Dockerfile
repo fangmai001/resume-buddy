@@ -16,7 +16,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=frontend /frontend/dist ./static
 
-RUN useradd --create-home appuser
+# Notes are stored in /app/data (SQLite). Mount a volume there to keep them.
+RUN useradd --create-home appuser && mkdir data && chown appuser data
 USER appuser
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

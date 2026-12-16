@@ -1,32 +1,42 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { getGreeting, resetSession, streamChat } from './api'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import NotesPanel from './NotesPanel'
+import { forgetMe, getGreeting, getNotes, resetConversation, streamChat, type NotesData } from './api'
 
-type Message = { role: 'user' | 'assistant'; text: string }
+// 'notice' is a small line in the chat such as "已記下：…", shown when the AI saves a note.
+type Message = { role: 'user' | 'assistant' | 'notice'; text: string }
 
-// Each browser tab gets its own conversation. The id lives in sessionStorage,
-// so a reload keeps it and closing the tab starts fresh.
-function loadSessionId(): string {
-  let id = sessionStorage.getItem('session_id')
-  if (!id) {
-    id = crypto.randomUUID()
-    sessionStorage.setItem('session_id', id)
-  }
+// Each browser tab gets its own conversation. The id lives in sessionStorage, so a
+// reload keeps it and closing the tab starts a new conversation. (The notes outlive
+// it: they belong to the browser's owner id, see api.ts.)
+function newConversationId(): string {
+  const id = crypto.randomUUID()
+  sessionStorage.setItem('conversation_id', id)
   return id
 }
+const loadConversationId = () => sessionStorage.getItem('conversation_id') ?? newConversationId()
 
 export default function App() {
-  const [sessionId, setSessionId] = useState(loadSessionId)
+  const [conversationId, setConversationId] = useState(loadConversationId)
   const [messages, setMessages] = useState<Message[]>([])
+  const [notes, setNotes] = useState<NotesData | null>(null)
+  const [showNotes, setShowNotes] = useState(false) // only matters on narrow screens
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
 
+  const loadNotes = useCallback(() => {
+    getNotes()
+      .then(setNotes)
+      .catch((e: Error) => setError(e.message))
+  }, [])
+
   useEffect(() => {
     getGreeting()
       .then((text) => setMessages([{ role: 'assistant', text }]))
       .catch(() => setError('連不上伺服器，請確認後端有在執行。'))
-  }, [sessionId])
+    loadNotes()
+  }, [conversationId, loadNotes])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -40,31 +50,36 @@ export default function App() {
     setInput('')
     setError('')
     setBusy(true)
-    // Show the user's message plus an empty reply that fills in as text streams in.
-    setMessages((m) => [...m, { role: 'user', text }, { role: 'assistant', text: '' }])
+    const turnStart = messages.length // where this turn begins, to undo it on failure
+    setMessages((m) => [...m, { role: 'user', text }])
 
+    // Text pieces go into the last assistant bubble; after a notice, a new bubble starts.
     const appendToReply = (piece: string) =>
       setMessages((m) => {
         const last = m[m.length - 1]
-        return [...m.slice(0, -1), { ...last, text: last.text + piece }]
+        if (last.role === 'assistant') return [...m.slice(0, -1), { ...last, text: last.text + piece }]
+        return [...m, { role: 'assistant', text: piece }]
       })
-    const dropFailedTurn = () => setMessages((m) => m.slice(0, -2))
+    const failTurn = (message: string) => {
+      setMessages((m) => m.slice(0, turnStart)) // the server didn't keep this turn either
+      setInput(text) // give the message back so it isn't lost
+      setError(message)
+    }
 
     try {
-      await streamChat(sessionId, text, (event) => {
+      await streamChat(conversationId, text, (event) => {
         if (event.type === 'text') appendToReply(event.text)
-        if (event.type === 'error') {
-          dropFailedTurn()
-          setInput(text) // give the message back so it isn't lost
-          setError(event.message)
+        if (event.type === 'note') {
+          setMessages((m) => [...m, { role: 'notice', text: event.text }])
+          loadNotes()
         }
+        if (event.type === 'error') failTurn(event.message)
       })
     } catch {
-      dropFailedTurn()
-      setInput(text)
-      setError('連線中斷了，請再試一次。')
+      failTurn('連線中斷了，請再試一次。')
     } finally {
       setBusy(false)
+      loadNotes() // notes saved before an error are still in the notebook
     }
   }
 
@@ -77,53 +92,83 @@ export default function App() {
     }
   }
 
-  async function startOver() {
+  async function newConversation() {
     if (busy) return
-    await resetSession(sessionId)
-    const id = crypto.randomUUID()
-    sessionStorage.setItem('session_id', id)
+    await resetConversation(conversationId).catch(() => {})
     setError('')
-    setSessionId(id)
+    setConversationId(newConversationId())
   }
 
-  const waitingForFirstPiece = busy && messages[messages.length - 1]?.text === ''
+  async function onForgetMe() {
+    if (busy || !confirm('刪除所有筆記和對話？刪除後無法復原。')) return
+    try {
+      await forgetMe()
+      setError('')
+      setConversationId(newConversationId())
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const last = messages[messages.length - 1]
+  const thinking = busy && last?.role !== 'assistant'
 
   return (
-    <div className="app">
+    <div className={`app ${showNotes ? 'show-notes' : ''}`}>
       <header>
         <h1>履歷夥伴</h1>
-        <button className="ghost" onClick={startOver} disabled={busy}>
-          重新開始
-        </button>
+        <div className="header-actions">
+          <button className="ghost notes-toggle" onClick={() => setShowNotes(!showNotes)}>
+            {showNotes ? '回到對話' : `筆記本${notes ? `（${countNotes(notes)}）` : ''}`}
+          </button>
+          <button className="ghost" onClick={newConversation} disabled={busy}>
+            新對話
+          </button>
+        </div>
       </header>
 
-      <main>
-        {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
-            {m.text || (waitingForFirstPiece && i === messages.length - 1 ? <span className="dots">思考中</span> : null)}
-          </div>
-        ))}
-        <div ref={bottomRef} />
-      </main>
+      <div className="layout">
+        <div className="chat">
+          <main>
+            {messages.map((m, i) => (
+              <div key={i} className={m.role === 'notice' ? 'notice' : `bubble ${m.role}`}>
+                {m.role === 'notice' ? `📝 ${m.text}` : m.text}
+              </div>
+            ))}
+            {thinking && (
+              <div className="bubble assistant">
+                <span className="dots">思考中</span>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </main>
 
-      <footer>
-        {error && <p className="error">{error}</p>}
-        <form onSubmit={send}>
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="輸入你的回答（Enter 送出，Shift+Enter 換行）"
-            rows={2}
-            maxLength={4000}
-            disabled={busy}
-          />
-          <button type="submit" disabled={busy || !input.trim()}>
-            送出
-          </button>
-        </form>
-        <p className="note">對話會送到 Claude API 產生回覆；不需要註冊，關閉分頁後對話就不再保留。</p>
-      </footer>
+          <footer>
+            {error && <p className="error">{error}</p>}
+            <form onSubmit={send}>
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="輸入你的回答（Enter 送出，Shift+Enter 換行）"
+                rows={2}
+                maxLength={4000}
+                disabled={busy}
+              />
+              <button type="submit" disabled={busy || !input.trim()}>
+                送出
+              </button>
+            </form>
+            <p className="note">
+              對話會送到 Claude API 產生回覆。不需要註冊；筆記只跟著這個瀏覽器，隨時可以刪除。
+            </p>
+          </footer>
+        </div>
+
+        <NotesPanel data={notes} onChanged={loadNotes} onError={setError} onForgetMe={onForgetMe} />
+      </div>
     </div>
   )
 }
+
+const countNotes = (data: NotesData) => data.experiences.reduce((n, e) => n + e.notes.length, 0)

@@ -2,21 +2,66 @@
 
 export type ChatEvent =
   | { type: 'text'; text: string }
+  | { type: 'note'; text: string } // the AI saved or changed a note
   | { type: 'done' }
   | { type: 'error'; message: string }
 
-export async function getGreeting(): Promise<string> {
-  const res = await fetch('/api/greeting')
-  const data = (await res.json()) as { text: string }
-  return data.text
+export type Note = {
+  id: number
+  kind: string
+  content: string
+  quote: string // the user's own words this note is based on
+  status: string // 確認 / 待補
+  edited: boolean // changed by hand in the notes panel
+}
+export type Experience = { id: number; title: string; notes: Note[] }
+export type NotesData = { experiences: Experience[]; kinds: string[]; statuses: string[] }
+export type NoteChange = Partial<Pick<Note, 'kind' | 'content' | 'status'>>
+
+// There are no accounts. The first visit makes up a random owner id and keeps it in
+// localStorage, so the same browser finds its notes again next time. It is sent in a
+// header with every request; whoever has it can read the notes, so it stays private.
+function ownerId(): string {
+  let id = localStorage.getItem('owner_id')
+  if (!id) {
+    id = crypto.randomUUID()
+    localStorage.setItem('owner_id', id)
+  }
+  return id
 }
 
-export async function resetSession(sessionId: string): Promise<void> {
-  await fetch('/api/reset', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sessionId }),
+async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Owner-Id': ownerId() },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { detail?: unknown }
+    throw new Error(typeof data.detail === 'string' ? data.detail : `伺服器回應錯誤（${res.status}）`)
+  }
+  return (await res.json()) as T
+}
+
+export async function getGreeting(): Promise<string> {
+  return (await call<{ text: string }>('/api/greeting')).text
+}
+
+export async function resetConversation(conversationId: string): Promise<void> {
+  await call('/api/reset', 'POST', { conversation_id: conversationId })
+}
+
+export const getNotes = () => call<NotesData>('/api/notes')
+export const editNote = (id: number, change: NoteChange) => call<Note>(`/api/notes/${id}`, 'PATCH', change)
+export const deleteNote = (id: number) => call(`/api/notes/${id}`, 'DELETE')
+export const renameExperience = (id: number, title: string) =>
+  call(`/api/experiences/${id}`, 'PATCH', { title })
+export const deleteExperience = (id: number) => call(`/api/experiences/${id}`, 'DELETE')
+
+// Deletes everything the server holds for this browser, then starts over with a new id.
+export async function forgetMe(): Promise<void> {
+  await call('/api/me', 'DELETE')
+  localStorage.removeItem('owner_id')
 }
 
 // Sends one message and calls onEvent for every Server-Sent Event that comes back.
@@ -25,14 +70,14 @@ export async function resetSession(sessionId: string): Promise<void> {
 // message, so we read the response body as a stream and split it ourselves:
 // each event is a "data: {...}" line, and events are separated by a blank line.
 export async function streamChat(
-  sessionId: string,
+  conversationId: string,
   message: string,
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    headers: { 'Content-Type': 'application/json', 'X-Owner-Id': ownerId() },
+    body: JSON.stringify({ conversation_id: conversationId, message }),
   })
   if (!res.ok || !res.body) {
     onEvent({ type: 'error', message: `伺服器回應錯誤（${res.status}）` })

@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     // In development the frontend runs on :5173 and FastAPI on :8000.
     // Forward /api calls so the browser only ever talks to one address.
-    proxy: { '/api': 'http://localhost:8000' },
+    // API_URL=http://localhost:8001 npm run dev  points it at another port.
+    proxy: { '/api': process.env.API_URL ?? 'http://localhost:8000' },
   },
 })

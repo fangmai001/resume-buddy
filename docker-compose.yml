@@ -4,3 +4,8 @@ services:
     ports:
       - "8000:8000"
     env_file: .env
+    volumes:
+      - notes:/app/data   # keeps the notes database when the container is rebuilt
+
+volumes:
+  notes:

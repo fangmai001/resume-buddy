@@ -4,7 +4,7 @@
 
 **一個用對話幫你挖出經歷亮點、但絕不替你捏造的 AI 履歷助手。**
 
-> 🚧 開發中，第 1 階段（對話）已完成，正在做第 2 階段。下方部分功能還是設計目標，進度見 [開發階段](#開發階段)。
+> 🚧 開發中，第 1、2 階段（對話、記憶）已完成，正在做第 3 階段。下方部分功能還是設計目標，進度見 [開發階段](#開發階段)。
 
 ---
 
@@ -81,7 +81,8 @@ flowchart LR
 ```
 
 - 核心邏輯與 API 層分開，可以單獨測試，也不綁定介面
-- 不做帳號系統：每位使用者以 session id 區分，資料只屬於那個 session
+- 不做帳號系統：瀏覽器第一次開啟時產生一組隨機 id，之後每個請求都帶著它，筆記只屬於這組 id
+- 對話與筆記分開保存：對話只放在記憶體，筆記才寫進 SQLite。新對話不帶回舊對話，由模型用工具查回需要的筆記
 - 前端在 Docker multi-stage build 中建置，由 FastAPI 提供靜態檔，整個應用只有一個 image
 
 ## 技術棧
@@ -96,7 +97,7 @@ flowchart LR
 ## 開發階段
 
 - [x] **1. 對話**：一次一題地追問，回覆以 SSE 即時串流
-- [ ] **2. 記憶**：以 tool use 存取事實筆記，下次接著聊
+- [x] **2. 記憶**：以 tool use 存取事實筆記，下次接著聊；筆記本可檢視、修改、刪除
 - [ ] **3. 產出**：成果句與整份履歷，附來源；加入防捏造 eval
 - [ ] **4. 職缺對照**：RAG 比對需求與經歷，產出客製版本
 - [ ] **5. 上線**：公開 demo 網址（每人有使用次數上限，也可以填入自己的 API key 不受限制）
@@ -107,8 +108,10 @@ flowchart LR
 履歷是很私人的資料，所以先講清楚資料去了哪裡：
 
 - **對話內容會送到 Claude API** 產生回覆，依 Anthropic 的 API 政策處理。
-- **公開 demo 不保留你的資料。** 筆記只跟著你的 session，session 結束就刪除；不需要註冊，也不收集姓名或 Email。
-- **想完全掌握資料，就在本機執行。** 資料只存在你自己電腦上的 SQLite 檔案。
+- **不需要註冊，也不收集姓名或 Email。** 筆記只跟著你的瀏覽器（一組存在瀏覽器裡的隨機 id），換瀏覽器或清除網站資料就找不回來。
+- **隨時可以刪除。** 筆記本可以修改、刪除單則筆記，也有「刪除我的所有資料」。
+- **公開 demo 不長期保留你的資料。** 一段時間沒有使用，筆記就會自動刪除（`RB_NOTES_TTL_SECONDS`）。
+- **想完全掌握資料，就在本機執行。** 筆記只存在你自己電腦上的 SQLite 檔案，預設永久保留。
 - **填入自己的 API key 時**，key 只用在你的 session，不會被儲存。
 
 ## 本機執行
@@ -118,6 +121,7 @@ flowchart LR
 ```bash
 cp .env.example .env          # 填入 ANTHROPIC_API_KEY
 docker compose up --build     # 開啟 http://localhost:8000
+# 筆記存在 Docker volume「notes」裡，重新 build 也不會不見
 ```
 
 <details>
@@ -135,6 +139,7 @@ uvicorn app.main:app --reload   # http://localhost:8000
 cd frontend
 npm install
 npm run dev                     # 開啟 http://localhost:5173，/api 會轉給後端
+# 後端不在 8000 埠時：API_URL=http://localhost:8001 npm run dev
 ```
 
 </details>
