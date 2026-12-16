@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from app import config
 from app.core.interviewer import Interviewer, ReplyFailed, ReplyRefused
 from app.core.notes import KINDS, STATUSES, NoteStore, NotFound
+from app.core.writer import NothingToWrite, WriteFailed, Writer
 
 log = logging.getLogger("resume-buddy")
 
@@ -42,6 +43,11 @@ def get_interviewer() -> Interviewer:
     via app.dependency_overrides.
     """
     return Interviewer(get_store())
+
+
+@lru_cache
+def get_writer() -> Writer:
+    return Writer(get_store())
 
 
 def owner_id(x_owner_id: str = Header(min_length=8, max_length=64)) -> str:
@@ -191,6 +197,37 @@ def delete_experience(
     except NotFound:
         raise HTTPException(404, "找不到這段經驗")
     return {"status": "ok"}
+
+
+# --- resume sentences (stage 3) -------------------------------------------------
+
+
+@app.get("/api/experiences/{experience_id}/drafts")
+def list_drafts(
+    experience_id: int, owner: str = Depends(owner_id), store: NoteStore = Depends(get_store)
+) -> dict:
+    return {"points": store.list_drafts(owner, experience_id)}
+
+
+@app.post("/api/experiences/{experience_id}/drafts")
+async def write_drafts(
+    experience_id: int, owner: str = Depends(owner_id), writer: Writer = Depends(get_writer)
+) -> dict:
+    """Write (or rewrite) the resume sentences of one experience. Takes a while."""
+    try:
+        return {"points": await writer.write(owner, experience_id)}
+    except NotFound:
+        raise HTTPException(404, "找不到這段經驗")
+    except NothingToWrite:
+        raise HTTPException(409, "這段經驗還沒有筆記，先聊一聊再來寫。")
+    except WriteFailed:
+        log.exception("Writing resume sentences failed")
+        raise HTTPException(502, "這次沒有寫成功，請再試一次。")
+    except anthropic.RateLimitError:
+        raise HTTPException(429, "現在使用的人有點多，請稍等一下再試。")
+    except anthropic.APIError:
+        log.exception("Claude API error while writing")
+        raise HTTPException(502, "連線到 AI 時出了問題，請再試一次。")
 
 
 @app.delete("/api/me")

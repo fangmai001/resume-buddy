@@ -6,6 +6,9 @@ import os
 # easy task, so the default effort is "medium"; raise it if the questions feel shallow.
 MODEL = os.getenv("RB_MODEL", "claude-opus-5-5")
 EFFORT = os.getenv("RB_EFFORT", "medium")
+# Writing resume sentences is harder than chatting and happens far less often,
+# so it thinks harder by default.
+WRITER_EFFORT = os.getenv("RB_WRITER_EFFORT", "high")
 
 # Conversations (the messages themselves) live only in memory. One that is idle
 # for this long is deleted.

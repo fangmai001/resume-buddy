@@ -9,6 +9,7 @@ every request; every query here filters on it, so one visitor can never read or
 change another visitor's notes.
 """
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -43,7 +44,25 @@ CREATE TABLE IF NOT EXISTS notes (
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );
+-- Resume sentences written from an experience's notes (stage 3). One row is one
+-- point of the experience, written three ways. note_ids (a JSON list) are the
+-- notes the point rests on: the sentence's sources.
+CREATE TABLE IF NOT EXISTS drafts (
+    id            INTEGER PRIMARY KEY,
+    owner_id      TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    experience_id INTEGER NOT NULL REFERENCES experiences(id) ON DELETE CASCADE,
+    position      INTEGER NOT NULL,
+    topic         TEXT NOT NULL,
+    note_ids      TEXT NOT NULL,
+    technical     TEXT NOT NULL,  -- 技術深度版
+    impact        TEXT NOT NULL,  -- 業務影響版
+    concise       TEXT NOT NULL,  -- 精簡版
+    created_at    TEXT NOT NULL
+);
 """
+
+# The three ways each point is written, in the order they are shown.
+VERSIONS = ["technical", "impact", "concise"]
 
 
 class NotFound(Exception):
@@ -210,6 +229,42 @@ class NoteStore:
             cur = db.execute("DELETE FROM notes WHERE id = ? AND owner_id = ?", (note_id, owner_id))
             if cur.rowcount == 0:
                 raise NotFound(f"note {note_id}")
+
+    # --- drafts (resume sentences) ------------------------------------------
+
+    def replace_drafts(self, owner_id: str, experience_id: int, points: list[dict]) -> list[dict]:
+        """Store freshly written points for an experience, replacing the old ones.
+
+        Each point: {"topic", "note_ids", "technical", "impact", "concise"}.
+        """
+        now = _now()
+        with self._db() as db:
+            owned = db.execute(
+                "SELECT 1 FROM experiences WHERE id = ? AND owner_id = ?", (experience_id, owner_id)
+            ).fetchone()
+            if not owned:
+                raise NotFound(f"experience {experience_id}")
+            db.execute(
+                "DELETE FROM drafts WHERE experience_id = ? AND owner_id = ?",
+                (experience_id, owner_id),
+            )
+            for position, p in enumerate(points):
+                db.execute(
+                    "INSERT INTO drafts (owner_id, experience_id, position, topic, note_ids, "
+                    "technical, impact, concise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (owner_id, experience_id, position, p["topic"], json.dumps(p["note_ids"]),
+                     p["technical"], p["impact"], p["concise"], now),
+                )
+        return self.list_drafts(owner_id, experience_id)
+
+    def list_drafts(self, owner_id: str, experience_id: int) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT id, topic, note_ids, technical, impact, concise, created_at FROM drafts "
+                "WHERE experience_id = ? AND owner_id = ? ORDER BY position",
+                (experience_id, owner_id),
+            )
+            return [{**dict(r), "note_ids": json.loads(r["note_ids"])} for r in rows]
 
     @staticmethod
     def _note(db: sqlite3.Connection, owner_id: str, note_id: int) -> dict:
