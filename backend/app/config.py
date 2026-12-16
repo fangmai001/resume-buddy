@@ -7,9 +7,17 @@ import os
 MODEL = os.getenv("RB_MODEL", "claude-opus-5-5")
 EFFORT = os.getenv("RB_EFFORT", "medium")
 
-# Conversations live only in memory (stage 1 has no database). A session that is
-# idle for this long is deleted, so nothing about a visitor is kept around.
+# Conversations (the messages themselves) live only in memory. One that is idle
+# for this long is deleted.
 SESSION_TTL_SECONDS = int(os.getenv("RB_SESSION_TTL_SECONDS", "3600"))
 
 # Longest message a user may send, to keep one request from getting huge.
 MAX_MESSAGE_CHARS = int(os.getenv("RB_MAX_MESSAGE_CHARS", "4000"))
+
+# Where notes are stored (SQLite). A relative path is relative to the working
+# directory: backend/data/ in development, /app/data/ in Docker.
+DB_PATH = os.getenv("RB_DB_PATH", "data/resume-buddy.db")
+
+# Delete a visitor's notes after this many seconds without a visit. 0 = keep forever,
+# right for running it on your own computer; the public demo sets e.g. 86400 (a day).
+NOTES_TTL_SECONDS = int(os.getenv("RB_NOTES_TTL_SECONDS", "0"))

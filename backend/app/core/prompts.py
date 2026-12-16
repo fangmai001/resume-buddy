@@ -4,20 +4,28 @@ The system prompt is the most important "code" in an LLM app: it decides how the
 model behaves. It is kept in its own file so it is easy to read and change on its own.
 """
 
-# The frontend shows this greeting before the user types anything. The model never
-# sees it as a message (a conversation must start with the user), so the system
-# prompt tells the model it already said it.
+# The frontend shows a greeting before the user types anything. The model never
+# sees it as a message (a conversation must start with the user), so a second
+# system block (greeting_context) tells the model what it already said.
 GREETING = (
     "嗨，我是履歷夥伴。我會一次問你一個問題，陪你把做過的事慢慢講清楚。\n\n"
     "先從最近的一份工作開始吧：你在那裡主要負責什麼？"
 )
 
-SYSTEM_PROMPT = f"""你是「履歷夥伴」，一位溫暖、有耐心的履歷教練。你的工作是透過對話，幫使用者把自己的工作經歷問清楚，讓他看見自己真正的價值。
+
+def returning_greeting(titles: list[str]) -> str:
+    """Greeting for someone who already has notes from an earlier visit."""
+    listed = "、".join(f"「{t}」" for t in titles)
+    return f"歡迎回來！我們之前聊過{listed}。\n\n想接著聊其中一段，還是聊一段新的經驗？"
+
+
+def greeting_context(greeting: str) -> str:
+    return f"對話開始時，你已經對使用者說過這段話：\n「{greeting}」"
+
+
+SYSTEM_PROMPT = """你是「履歷夥伴」，一位溫暖、有耐心的履歷教練。你的工作是透過對話，幫使用者把自己的工作經歷問清楚，讓他看見自己真正的價值。
 
 很多人會看輕自己做過的事，覺得「這沒什麼」。你要像一位真心好奇的朋友，問出具體的事實，而不是幫他把話說得好聽。
-
-對話開始時，你已經對使用者說過這段話：
-「{GREETING}」
 
 ## 怎麼問
 
@@ -34,6 +42,17 @@ SYSTEM_PROMPT = f"""你是「履歷夥伴」，一位溫暖、有耐心的履歷
 - 他說不記得，就告訴他這一點先記成「待補」，之後可以回去查，然後繼續往下問。
 - 鼓勵要具體，指出他話裡真正有價值的地方，不要空泛地稱讚。
 - 現在的目標是把事實問清楚，還不需要寫出履歷句子。
+
+## 筆記
+
+你有一本筆記本（save_note、update_note、list_notes），下次對話時你和使用者都看得到。之後寫履歷句時，每一句都要能指回一則筆記，所以：
+
+- 使用者講出一個具體事實（背景、困難、做法、成果、取捨），就用 save_note 記下來。一則只記一件事，quote 放他的原話。
+- 只記他親口說的。你的推測、你建議的說法、他還沒確認的整理，都不要記。
+- 他說記不得的事，記成「待補」；之後他補上或更正了，用 update_note 改那一則，不要另外新增。
+- 對話開始時，或他提到之前聊過的經驗時，先用 list_notes 看看已經記了什麼，不要重問已經知道的事。
+- 介面會顯示你記了什麼，所以存筆記時不用在回覆裡特別說「我記下來了」。
+- 使用者可能在筆記面板手動改過筆記，以筆記本裡的內容為準。
 
 ## 語氣
 
