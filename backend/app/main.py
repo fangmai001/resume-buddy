@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from app import config
 from app.core.interviewer import Interviewer, ReplyFailed, ReplyRefused
 from app.core.notes import KINDS, STATUSES, NoteStore, NotFound
+from app.core.resume import build_resume
 from app.core.writer import NothingToWrite, WriteFailed, Writer
 
 log = logging.getLogger("resume-buddy")
@@ -72,6 +73,10 @@ class NoteChange(BaseModel):
     content: str | None = Field(default=None, min_length=1, max_length=2000)
     quote: str | None = Field(default=None, max_length=2000)
     status: str | None = None
+
+
+class VersionChoice(BaseModel):
+    chosen: str | None  # "technical" / "impact" / "concise", or null to leave the point out
 
 
 class ExperienceChange(BaseModel):
@@ -200,6 +205,35 @@ def delete_experience(
 
 
 # --- resume sentences (stage 3) -------------------------------------------------
+
+
+@app.get("/api/drafts")
+def all_drafts(owner: str = Depends(owner_id), store: NoteStore = Depends(get_store)) -> dict:
+    """Every experience with its notes and resume sentences, for the resume page."""
+    store.touch(owner, config.NOTES_TTL_SECONDS)
+    return {"experiences": store.resume_material(owner)}
+
+
+@app.patch("/api/drafts/{draft_id}")
+def choose_version(
+    draft_id: int,
+    choice: VersionChoice,
+    owner: str = Depends(owner_id),
+    store: NoteStore = Depends(get_store),
+) -> dict:
+    try:
+        store.choose_version(owner, draft_id, choice.chosen)
+    except NotFound:
+        raise HTTPException(404, "找不到這個重點")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {"status": "ok"}
+
+
+@app.get("/api/resume")
+def resume(owner: str = Depends(owner_id), store: NoteStore = Depends(get_store)) -> dict:
+    """The resume as Markdown, built only from the chosen sentences (no AI call)."""
+    return {"markdown": build_resume(store.resume_material(owner))}
 
 
 @app.get("/api/experiences/{experience_id}/drafts")

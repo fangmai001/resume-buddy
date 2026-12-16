@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS drafts (
     technical     TEXT NOT NULL,  -- 技術深度版
     impact        TEXT NOT NULL,  -- 業務影響版
     concise       TEXT NOT NULL,  -- 精簡版
+    chosen        TEXT DEFAULT 'impact',  -- which version goes in the resume; NULL = left out
     created_at    TEXT NOT NULL
 );
 """
@@ -80,6 +81,7 @@ class NoteStore:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
+            _add_missing_columns(db)
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -260,11 +262,33 @@ class NoteStore:
     def list_drafts(self, owner_id: str, experience_id: int) -> list[dict]:
         with self._db() as db:
             rows = db.execute(
-                "SELECT id, topic, note_ids, technical, impact, concise, created_at FROM drafts "
-                "WHERE experience_id = ? AND owner_id = ? ORDER BY position",
+                "SELECT id, topic, note_ids, technical, impact, concise, chosen, created_at "
+                "FROM drafts WHERE experience_id = ? AND owner_id = ? ORDER BY position",
                 (experience_id, owner_id),
             )
             return [{**dict(r), "note_ids": json.loads(r["note_ids"])} for r in rows]
+
+    def choose_version(self, owner_id: str, draft_id: int, chosen: str | None) -> None:
+        """Pick which version of a point goes into the resume (None = leave it out)."""
+        if chosen is not None and chosen not in VERSIONS:
+            raise ValueError(f"chosen must be one of {VERSIONS} or null")
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE drafts SET chosen = ? WHERE id = ? AND owner_id = ?",
+                (chosen, draft_id, owner_id),
+            )
+            if cur.rowcount == 0:
+                raise NotFound(f"draft {draft_id}")
+
+    def resume_material(self, owner_id: str) -> list[dict]:
+        """Everything the resume page needs: experiences (oldest first, the order they
+        were told in), each with its notes, its points, and whether the points are
+        outdated because notes changed after they were written."""
+        experiences = list(reversed(self.list_experiences(owner_id)))
+        for exp in experiences:
+            exp["points"] = self.list_drafts(owner_id, exp["id"])
+            exp["outdated"] = _outdated(exp["notes"], exp["points"])
+        return experiences
 
     @staticmethod
     def _note(db: sqlite3.Connection, owner_id: str, note_id: int) -> dict:
@@ -277,6 +301,25 @@ class NoteStore:
         if not row:
             raise NotFound(f"note {note_id}")
         return {**dict(row), "edited": bool(row["edited"])}
+
+
+def _outdated(notes: list[dict], points: list[dict]) -> bool:
+    """True if notes were added, changed or deleted after the points were written."""
+    if not points:
+        return False
+    written = min(p["created_at"] for p in points)
+    if any(n["updated_at"] > written for n in notes):
+        return True
+    known = {n["id"] for n in notes}
+    return any(i not in known for p in points for i in p["note_ids"])
+
+
+def _add_missing_columns(db: sqlite3.Connection) -> None:
+    """Columns added after a table was first created (CREATE TABLE IF NOT EXISTS
+    leaves an existing table as it is, so new columns are added here)."""
+    columns = {r["name"] for r in db.execute("PRAGMA table_info(drafts)")}
+    if "chosen" not in columns:
+        db.execute("ALTER TABLE drafts ADD COLUMN chosen TEXT DEFAULT 'impact'")
 
 
 def _check(kind: str | None, status: str | None) -> None:
