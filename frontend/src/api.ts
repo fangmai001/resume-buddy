@@ -30,18 +30,45 @@ function ownerId(): string {
   return id
 }
 
-async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+// A visitor may use their own Claude API key instead of the demo's daily allowance. It
+// lives in sessionStorage (gone when the tab closes) and goes along with each request.
+export const getOwnKey = () => sessionStorage.getItem('api_key')
+export function setOwnKey(key: string | null): void {
+  if (key) sessionStorage.setItem('api_key', key)
+  else sessionStorage.removeItem('api_key')
+}
+
+function headers(usesAi: boolean): Record<string, string> {
+  const key = usesAi ? getOwnKey() : null // only sent where it is needed
+  return {
+    'Content-Type': 'application/json',
+    'X-Owner-Id': ownerId(),
+    ...(key ? { 'X-Api-Key': key } : {}),
+  }
+}
+
+// FastAPI puts the reason for an error in `detail`.
+async function errorMessage(res: Response): Promise<string> {
+  const data = (await res.json().catch(() => ({}))) as { detail?: unknown }
+  return typeof data.detail === 'string' ? data.detail : `伺服器回應錯誤（${res.status}）`
+}
+
+async function call<T>(path: string, method = 'GET', body?: unknown, usesAi = false): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Owner-Id': ownerId() },
+    headers: headers(usesAi),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { detail?: unknown }
-    throw new Error(typeof data.detail === 'string' ? data.detail : `伺服器回應錯誤（${res.status}）`)
-  }
+  if (!res.ok) throw new Error(await errorMessage(res))
   return (await res.json()) as T
 }
+
+export type Limits = {
+  remaining: number | null // free uses left today; null = unlimited
+  write_cost: number // uses taken by writing one experience's resume sentences
+  notes_ttl_seconds: number // notes are deleted after this long without a visit; 0 = never
+}
+export const getLimits = () => call<Limits>('/api/limits')
 
 export async function getGreeting(): Promise<string> {
   return (await call<{ text: string }>('/api/greeting')).text
@@ -84,7 +111,7 @@ export type DraftExperience = Experience & {
 export const getDrafts = () => call<{ experiences: DraftExperience[] }>('/api/drafts')
 // Takes 30–60 seconds: the AI writes all points of the experience at once.
 export const writeDrafts = (experienceId: number) =>
-  call<{ points: Point[] }>(`/api/experiences/${experienceId}/drafts`, 'POST')
+  call<{ points: Point[] }>(`/api/experiences/${experienceId}/drafts`, 'POST', undefined, true)
 export const chooseVersion = (pointId: number, chosen: Version | null) =>
   call(`/api/drafts/${pointId}`, 'PATCH', { chosen })
 export const getResume = async () => (await call<{ markdown: string }>('/api/resume')).markdown
@@ -93,6 +120,7 @@ export const getResume = async () => (await call<{ markdown: string }>('/api/res
 export async function forgetMe(): Promise<void> {
   await call('/api/me', 'DELETE')
   localStorage.removeItem('owner_id')
+  setOwnKey(null)
 }
 
 // Sends one message and calls onEvent for every Server-Sent Event that comes back.
@@ -107,11 +135,11 @@ export async function streamChat(
 ): Promise<void> {
   const res = await fetch('/api/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Owner-Id': ownerId() },
+    headers: headers(true),
     body: JSON.stringify({ conversation_id: conversationId, message }),
   })
   if (!res.ok || !res.body) {
-    onEvent({ type: 'error', message: `伺服器回應錯誤（${res.status}）` })
+    onEvent({ type: 'error', message: res.ok ? '伺服器沒有回應內容。' : await errorMessage(res) })
     return
   }
 

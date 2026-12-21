@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.prompts import writer_input
 from app.core.writer import Writer
-from app.main import app, get_store, get_writer
+from app.main import app, get_limiter, get_store, get_writer
 from tests.conftest import OTHER_OWNER, OWNER
 
 
@@ -19,7 +19,7 @@ class FakeWriter(Writer):
         super().__init__(store, client=object())
         self.reply, self.stop_reason, self.sent = reply, stop_reason, []
 
-    async def _request(self, user_text):
+    async def _request(self, user_text, client):
         self.sent.append(user_text)
         text = json.dumps(self.reply, ensure_ascii=False)
         return SimpleNamespace(stop_reason=self.stop_reason, content=[SimpleNamespace(type="text", text=text)])
@@ -46,10 +46,11 @@ def notes(store):
 
 
 @pytest.fixture
-def make_client(store):
+def make_client(store, limiter):
     def make(writer):
         app.dependency_overrides[get_writer] = lambda: writer
         app.dependency_overrides[get_store] = lambda: store
+        app.dependency_overrides[get_limiter] = lambda: limiter
         return TestClient(app, headers={"X-Owner-Id": OWNER})
 
     yield make

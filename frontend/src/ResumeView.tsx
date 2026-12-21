@@ -15,11 +15,12 @@ import {
 type Props = {
   notes: NotesData | null // reloaded whenever notes change; the drafts follow it
   onError: (message: string) => void
+  onAiUsed: () => void // an AI call finished: the daily allowance may have changed
 }
 
 // The resume page: for each experience, ask the AI to write resume sentences from
 // its notes, pick one version of each point, then put the resume together.
-export default function ResumeView({ notes, onError }: Props) {
+export default function ResumeView({ notes, onError, onAiUsed }: Props) {
   const [experiences, setExperiences] = useState<DraftExperience[] | null>(null)
   const [writing, setWriting] = useState<Set<number>>(new Set()) // experience ids being written
   const [markdown, setMarkdown] = useState('')
@@ -38,6 +39,7 @@ export default function ResumeView({ notes, onError }: Props) {
 
   async function write(id: number) {
     setWriting((w) => new Set(w).add(id))
+    onError('')
     setMarkdown('') // an assembled resume would now be out of date
     try {
       await writeDrafts(id)
@@ -45,6 +47,7 @@ export default function ResumeView({ notes, onError }: Props) {
     } catch (e) {
       onError((e as Error).message)
     } finally {
+      onAiUsed()
       setWriting((w) => {
         const next = new Set(w)
         next.delete(id)

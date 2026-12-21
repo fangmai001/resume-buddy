@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from app.core.interviewer import Interviewer
 from app.core.notes import NoteStore
-from app.main import app, get_interviewer, get_store
+from app.core.usage import UsageLimiter
+from app.main import app, get_interviewer, get_limiter, get_store
 
 OWNER = "owner-aaaaaaaa"
 OTHER_OWNER = "owner-bbbbbbbb"
@@ -50,9 +51,11 @@ class FakeInterviewer(Interviewer):
     def __init__(self, replies, store):
         super().__init__(store, client=object())  # the client is never used
         self.replies = list(replies)
+        self.clients = []  # the API client each request used
         self.sent = []  # what each request would have sent to Claude
 
-    def _open_stream(self, messages, greeting):
+    def _open_stream(self, messages, greeting, client):
+        self.clients.append(client)
         self.sent.append([dict(m) for m in messages])
         return self.replies.pop(0)
 
@@ -65,13 +68,20 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def make_client(store):
+def limiter(tmp_path):
+    """Unlimited unless a test sets limiter.per_person / per_site."""
+    return UsageLimiter(str(tmp_path / "test.db"))
+
+
+@pytest.fixture
+def make_client(store, limiter):
     """make_client(*replies) -> (TestClient, fake interviewer), sending X-Owner-Id: OWNER."""
 
     def make(*replies):
         fake = FakeInterviewer(replies, store)
         app.dependency_overrides[get_interviewer] = lambda: fake
         app.dependency_overrides[get_store] = lambda: store
+        app.dependency_overrides[get_limiter] = lambda: limiter
         return TestClient(app, headers={"X-Owner-Id": OWNER}), fake
 
     yield make

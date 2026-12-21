@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import NotesPanel from './NotesPanel'
 import ResumeView from './ResumeView'
-import { forgetMe, getGreeting, getNotes, resetConversation, streamChat, type NotesData } from './api'
+import UsageBar from './UsageBar'
+import {
+  forgetMe,
+  getGreeting,
+  getLimits,
+  getNotes,
+  resetConversation,
+  streamChat,
+  type Limits,
+  type NotesData,
+} from './api'
 
 // 'notice' is a small line in the chat such as "已記下：…", shown when the AI saves a note.
 type Message = { role: 'user' | 'assistant' | 'notice'; text: string }
@@ -20,6 +30,7 @@ export default function App() {
   const [conversationId, setConversationId] = useState(loadConversationId)
   const [messages, setMessages] = useState<Message[]>([])
   const [notes, setNotes] = useState<NotesData | null>(null)
+  const [limits, setLimits] = useState<Limits | null>(null)
   const [showNotes, setShowNotes] = useState(false) // only matters on narrow screens
   const [view, setView] = useState<'chat' | 'resume'>('chat')
   const [input, setInput] = useState('')
@@ -33,12 +44,20 @@ export default function App() {
       .catch((e: Error) => setError(e.message))
   }, [])
 
+  // Not shown if it fails: the greeting below reports an unreachable server.
+  const loadLimits = useCallback(() => {
+    getLimits()
+      .then(setLimits)
+      .catch(() => {})
+  }, [])
+
   useEffect(() => {
     getGreeting()
       .then((text) => setMessages([{ role: 'assistant', text }]))
       .catch(() => setError('連不上伺服器，請確認後端有在執行。'))
     loadNotes()
-  }, [conversationId, loadNotes])
+    loadLimits()
+  }, [conversationId, loadNotes, loadLimits])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -81,6 +100,7 @@ export default function App() {
       failTurn('連線中斷了，請再試一次。')
     } finally {
       setBusy(false)
+      loadLimits()
       loadNotes() // notes saved before an error are still in the notebook
     }
   }
@@ -139,10 +159,18 @@ export default function App() {
         </div>
       </header>
 
+      <UsageBar
+        limits={limits}
+        onKeyChanged={() => {
+          setError('')
+          loadLimits()
+        }}
+      />
+
       <div className="layout">
         {view === 'resume' ? (
           <div className="chat">
-            <ResumeView notes={notes} onError={setError} />
+            <ResumeView notes={notes} onError={setError} onAiUsed={loadLimits} />
             {error && <p className="error resume-error">{error}</p>}
           </div>
         ) : (
@@ -178,7 +206,12 @@ export default function App() {
                 </button>
               </form>
               <p className="note">
-                對話會送到 Claude API 產生回覆。不需要註冊；筆記只跟著這個瀏覽器，隨時可以刪除。
+                對話會送到 Claude API 產生回覆。不需要註冊；筆記只跟著這個瀏覽器，隨時可以刪除
+                {limits && limits.notes_ttl_seconds > 0 && `，${duration(limits.notes_ttl_seconds)}沒有使用也會自動刪除`}
+                。{' '}
+                <a href="https://github.com/fangmai001/resume-buddy" target="_blank" rel="noreferrer">
+                  原始碼
+                </a>
               </p>
             </footer>
           </div>
@@ -189,5 +222,8 @@ export default function App() {
     </div>
   )
 }
+
+const duration = (seconds: number) =>
+  seconds >= 3600 ? `${Math.round(seconds / 3600)} 小時` : `${Math.ceil(seconds / 60)} 分鐘`
 
 const countNotes = (data: NotesData) => data.experiences.reduce((n, e) => n + e.notes.length, 0)

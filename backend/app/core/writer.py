@@ -54,11 +54,11 @@ class Writer:
         self.client = client or anthropic.AsyncAnthropic()
         self.store = store
 
-    async def _request(self, user_text: str):
+    async def _request(self, user_text: str, client: anthropic.AsyncAnthropic):
         """One request to Claude, returning the final message. Tests replace this method."""
         # Streaming, then waiting for the whole message: with a large max_tokens a
         # plain request could hit the HTTP timeout.
-        async with self.client.beta.messages.stream(
+        async with client.beta.messages.stream(
             model=config.MODEL,
             max_tokens=32000,
             system=WRITER_PROMPT,
@@ -72,14 +72,19 @@ class Writer:
         ) as stream:
             return await stream.get_final_message()
 
-    async def write(self, owner_id: str, experience_id: int) -> list[dict]:
-        """Write the points of one experience, store them, and return them."""
+    async def write(
+        self, owner_id: str, experience_id: int, client: anthropic.AsyncAnthropic | None = None
+    ) -> list[dict]:
+        """Write the points of one experience, store them, and return them.
+
+        `client` is for a visitor who uses their own API key; without it, ours is used.
+        """
         self.store.touch(owner_id, config.NOTES_TTL_SECONDS)
         [exp] = self.store.list_experiences(owner_id, experience_id)  # raises NotFound
         if not exp["notes"]:
             raise NothingToWrite()
 
-        final = await self._request(writer_input(exp["title"], exp["notes"]))
+        final = await self._request(writer_input(exp["title"], exp["notes"]), client or self.client)
         if final.stop_reason != "end_turn":
             # "refusal", or "max_tokens" (the JSON would be cut off).
             raise WriteFailed(f"stopped with {final.stop_reason}")
