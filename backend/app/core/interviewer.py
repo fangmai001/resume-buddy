@@ -65,7 +65,7 @@ class Interviewer:
     # --- conversations ----------------------------------------------------
 
     def _conversation(self, owner_id: str, conversation_id: str) -> Conversation:
-        self._forget_idle()
+        self.forget_idle()
         conv = self.conversations.get(conversation_id)
         # Never let one owner continue another owner's conversation.
         if conv is None or conv.owner_id != owner_id:
@@ -74,7 +74,7 @@ class Interviewer:
         conv.last_used = time.monotonic()
         return conv
 
-    def _forget_idle(self) -> None:
+    def forget_idle(self) -> None:
         cutoff = time.monotonic() - config.SESSION_TTL_SECONDS
         for cid in [c for c, conv in self.conversations.items() if conv.last_used < cutoff]:
             del self.conversations[cid]
@@ -90,9 +90,9 @@ class Interviewer:
 
     # --- talking to Claude ------------------------------------------------
 
-    def _open_stream(self, messages: list, greeting: str):
+    def _open_stream(self, messages: list, greeting: str, client: anthropic.AsyncAnthropic):
         """Start one streaming request to Claude. Tests replace this method."""
-        return self.client.beta.messages.stream(
+        return client.beta.messages.stream(
             model=config.MODEL,
             max_tokens=64000,
             # Two blocks: the fixed instructions, then the greeting of this conversation.
@@ -113,12 +113,18 @@ class Interviewer:
         )
 
     async def reply(
-        self, owner_id: str, conversation_id: str, user_text: str
+        self,
+        owner_id: str,
+        conversation_id: str,
+        user_text: str,
+        client: anthropic.AsyncAnthropic | None = None,
     ) -> AsyncIterator[dict]:
         """Add the user's message and yield events as the answer is produced:
 
         {"type": "text", "text": ...}   a piece of the reply
         {"type": "note", "text": ...}   a note was saved or changed ("已記下：…")
+
+        `client` is for a visitor who uses their own API key; without it, ours is used.
         """
         self.store.touch(owner_id, config.NOTES_TTL_SECONDS)
         conv = self._conversation(owner_id, conversation_id)
@@ -129,7 +135,7 @@ class Interviewer:
             # ends asking for tools, we run them, append the results, and go again;
             # otherwise the reply is complete.
             for _ in range(MAX_TOOL_ROUNDS):
-                async with self._open_stream(messages, conv.greeting) as stream:
+                async with self._open_stream(messages, conv.greeting, client or self.client) as stream:
                     async for text in stream.text_stream:
                         yield {"type": "text", "text": text}
                     final = await stream.get_final_message()

@@ -245,3 +245,21 @@ mark.gap { background: #fef3c7; color: #92400e; border-radius: 4px; padding: 0 2
   header { flex-wrap: wrap; }
   .version { flex-direction: column; gap: 0; }
 }
+
+/* --- daily allowance and own API key (public demo) ------------------------ */
+.usage { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 0.85rem; color: var(--muted); }
+.usage-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.usage .used-up { color: #b91c1c; }
+.usage form { flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.usage input {
+  flex: 1;
+  min-width: 180px;
+  font: inherit;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.usage form button { padding: 5px 14px; }
+.usage form p { width: 100%; margin: 0; }
+.note a { color: inherit; }

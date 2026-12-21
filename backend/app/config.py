@@ -24,3 +24,14 @@ DB_PATH = os.getenv("RB_DB_PATH", "data/resume-buddy.db")
 # Delete a visitor's notes after this many seconds without a visit. 0 = keep forever,
 # right for running it on your own computer; the public demo sets e.g. 86400 (a day).
 NOTES_TTL_SECONDS = int(os.getenv("RB_NOTES_TTL_SECONDS", "0"))
+
+# Daily limits on AI use, for a public demo paid for by its owner. 0 = unlimited, right
+# for your own computer. A chat message costs 1, writing resume sentences 3 (see
+# core/usage.py). Visitors who enter their own API key are not limited.
+DAILY_LIMIT_PER_PERSON = int(os.getenv("RB_DAILY_LIMIT_PER_PERSON", "0"))
+DAILY_LIMIT_SITE = int(os.getenv("RB_DAILY_LIMIT_SITE", "0"))
+
+# Behind a hosting platform's proxy every request seems to come from the proxy; the
+# visitor's address is in a header the platform sets (Fly.io: "Fly-Client-IP"). Set this
+# only to a header the proxy overwrites, or visitors could fake it to dodge the limit.
+CLIENT_IP_HEADER = os.getenv("RB_CLIENT_IP_HEADER", "")

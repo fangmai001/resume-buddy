@@ -90,6 +90,7 @@ class NoteStore:
         db = sqlite3.connect(self.path)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")  # needed for ON DELETE CASCADE
+        db.execute("PRAGMA secure_delete = ON")  # overwrite deleted notes in the file, too
         try:
             with db:  # commits on success, rolls back on error
                 yield db
@@ -113,6 +114,11 @@ class NoteStore:
                 "ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen",
                 (owner_id, now),
             )
+
+    def purge_idle(self, ttl_seconds: int) -> None:
+        """Delete owners idle longer than ttl_seconds, also when nobody visits."""
+        with self._db() as db:
+            db.execute("DELETE FROM owners WHERE last_seen < ?", (time.time() - ttl_seconds,))
 
     def delete_owner(self, owner_id: str) -> None:
         """Forget everything about this owner (cascades to experiences and notes)."""
